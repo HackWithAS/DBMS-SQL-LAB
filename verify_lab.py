@@ -8,6 +8,7 @@ import re
 import sqlite3
 import unittest
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -71,6 +72,41 @@ EXPECTED = {
 }
 
 
+# This is a small scanner for SQLite smoke-test ordering, not a general SQL
+# parser. Quoted literals/identifiers remain single tokens; comments disappear.
+SQL_TOKEN = re.compile(
+    r"--[^\n]*|/\*[\s\S]*?\*/|"
+    r"'(?:''|[^'])*'|\"(?:\"\"|[^\"])*\"|`(?:``|[^`])*`|\[[^\]]*\]|"
+    r"[A-Za-z_][A-Za-z0-9_$]*|[^\s]"
+)
+
+
+def sql_tokens(script):
+    for match in SQL_TOKEN.finditer(script):
+        token = match.group()
+        if not token.startswith(("--", "/*")):
+            yield token
+
+
+def has_outer_order_by(statement):
+    """Require ORDER BY on the outer result, not a literal or a subquery."""
+    depth = 0
+    previous = ""
+    for token in sql_tokens(statement):
+        if token == "(":
+            depth += 1
+            previous = ""
+        elif token == ")":
+            depth = max(0, depth - 1)
+            previous = ""
+        elif depth == 0:
+            word = token.upper()
+            if previous == "ORDER" and word == "BY":
+                return True
+            previous = word
+    return False
+
+
 def statements(script):
     """Split complete SQLite statements, respecting quoted semicolons."""
     pending = ""
@@ -80,8 +116,42 @@ def statements(script):
             yield pending
             pending = ""
     # Current scripts require terminators; trailing comment/whitespace is fine.
-    if re.sub(r"--[^\n]*", "", pending).strip():
+    if any(sql_tokens(pending)):
         raise ValueError("Incomplete SQL statement at end of file")
+
+
+class HarnessCases(unittest.TestCase):
+    def test_sqlite_outer_ordering(self):
+        queries = (
+            ("SELECT '--' AS value ORDER BY value;", True),
+            ("SELECT 1 ORDER /* separator */ BY 1;", True),
+            ("SELECT 'ORDER BY' AS value;", False),
+            ('SELECT 1 AS "ORDER BY";', False),
+            ("SELECT 1 AS [ORDER BY];", False),
+            ("SELECT 1 AS `ORDER BY`;", False),
+            ("SELECT * FROM (SELECT 1 ORDER BY 1);", False),
+            ("SELECT 1 /* ORDER BY */;", False),
+            ("SELECT 1 -- ORDER BY\n;", False),
+            ("WITH t AS (SELECT 1 ORDER BY 1) SELECT * FROM t ORDER BY 1;", True),
+            ("SELECT ROW_NUMBER() OVER (ORDER BY 1);", False),
+        )
+        with closing(sqlite3.connect(":memory:")) as db:
+            for query, ordered in queries:
+                with self.subTest(query=query):
+                    self.assertIsNotNone(db.execute(query).description)
+                    self.assertEqual(has_outer_order_by(query), ordered)
+
+    def test_statement_terminators(self):
+        script = "SELECT ';--' AS val; /* trailing comment; ORDER BY */\n-- end"
+        chunks = list(statements(script))
+        self.assertEqual(len(chunks), 1)
+        with closing(sqlite3.connect(":memory:")) as db:
+            self.assertEqual(db.execute(chunks[0]).fetchall(), [(";--",)])
+        self.assertEqual(list(statements("/* comments only */\n-- end")), [])
+        for incomplete in ("SELECT 1", "SELECT 'unfinished", "SELECT 1; /* unfinished"):
+            with self.subTest(incomplete=incomplete):
+                with self.assertRaisesRegex(ValueError, "Incomplete SQL"):
+                    list(statements(incomplete))
 
 
 class LabResults(unittest.TestCase):
@@ -104,8 +174,7 @@ class LabResults(unittest.TestCase):
                     for statement in statements(path.read_text(encoding="utf-8-sig")):
                         cursor = db.execute(statement)
                         if cursor.description:
-                            sql = re.sub(r"--[^\n]*", "", statement)
-                            ordered = bool(re.search(r"\bORDER\s+BY\b", sql, re.I))
+                            ordered = has_outer_order_by(statement)
                             results.append((ordered, cursor.fetchall()))
                     self.assertEqual(len(results), len(expected), "SELECT result count")
                     for task, ((ordered, actual), wanted) in enumerate(zip(results, expected), 1):

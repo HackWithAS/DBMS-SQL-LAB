@@ -20,7 +20,10 @@ No packages, server, credentials or database setup are needed. The standard-libr
 SQLite engine runs all 15 actual `solution.sql` files in separate in-memory
 databases and compares all 41 SELECT result sets with independent expected rows.
 The test handles duplicate rows (UNION ALL), NULLs from LEFT JOIN, explicit
-ordering, and verifies that Assignment 15 actually creates its city index.
+outer result ordering, and verifies that Assignment 15 actually creates its city index.
+The verifier also self-checks SQLite statement boundaries and ignores ORDER BY
+inside quotes, comments, subqueries or window expressions when deciding whether
+the outer result must match row order.
 
 This is a portable sample-data smoke test, not a certification of MySQL or
 PostgreSQL syntax or performance. Use the intended database engine for those
