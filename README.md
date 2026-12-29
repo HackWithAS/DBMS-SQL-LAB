@@ -48,6 +48,8 @@ inside quotes, comments, subqueries or window expressions. The 19 ordered
 result sets are specified separately from the running SQL: accidentally
 removing an outer ORDER BY now fails even if SQLite happens to return the
 same rows.
+Ten aggregate and alias result sets also check their column labels, so an
+accidentally deleted or renamed alias fails even when the row values match.
 
 This is a portable sample-data smoke test, not a certification of MySQL or
 PostgreSQL syntax or performance. Use the intended database engine for those

@@ -82,6 +82,26 @@ ORDERED_RESULTS = {
 }
 
 
+# Column labels are part of the existing aggregate/alias exercises, not merely
+# the numerical row values. Keep these expectations separate from the running
+# SELECT text so a deleted or misspelled AS alias cannot pass unnoticed.
+EXPECTED_COLUMNS = {
+    7: {1: ("num_sales",), 2: ("total",), 3: ("highest",)},
+    8: {1: ("region", "num_sales"), 2: ("region", "total"),
+        3: ("region", "total")},
+    9: {1: ("student_name", "score"), 2: ("name", "result"),
+        3: ("name", "with_bonus")},
+    12: {2: ("members",)},
+}
+
+
+def assert_result_columns(test, number, task, actual):
+    """Validate the named columns for the explicitly recorded exercises."""
+    wanted = EXPECTED_COLUMNS.get(number, {}).get(task)
+    if wanted is not None:
+        test.assertEqual(actual, wanted, "Result column labels")
+
+
 # This is a small scanner for SQLite smoke-test ordering, not a general SQL
 # parser. Quoted literals/identifiers remain single tokens; comments disappear.
 SQL_TOKEN = re.compile(
@@ -141,6 +161,24 @@ def assert_result_rows(test, number, task, ordered, actual, wanted):
 
 
 class HarnessCases(unittest.TestCase):
+    def test_alias_contract_detects_renamed_column(self):
+        # A row comparison alone cannot distinguish a changed column label.
+        with closing(sqlite3.connect(":memory:")) as db:
+            cursor = db.execute("SELECT 1 AS num_sales;")
+            wanted_rows = cursor.fetchall()
+            assert_result_columns(self, 7, 1,
+                                  tuple(col[0] for col in cursor.description))
+            for query in ("SELECT 1 AS sales;", "SELECT 1;"):
+                with self.subTest(query=query):
+                    cursor = db.execute(query)
+                    self.assertEqual(cursor.fetchall(), wanted_rows)
+                    with self.assertRaisesRegex(AssertionError, "Result column labels"):
+                        assert_result_columns(self, 7, 1,
+                                              tuple(col[0] for col in cursor.description))
+            # Unspecified column labels intentionally have no contract.
+            assert_result_columns(self, 1, 1, ("sample",))
+
+
     def test_ordering_contract_detects_removed_clause(self):
         # Fictional rows happen to be returned in the desired order. The
         # deleted clause itself is still a regression on an ordered task.
@@ -214,10 +252,12 @@ class LabResults(unittest.TestCase):
                         cursor = db.execute(statement)
                         if cursor.description:
                             ordered = has_outer_order_by(statement)
-                            results.append((ordered, cursor.fetchall()))
+                            columns = tuple(column[0] for column in cursor.description)
+                            results.append((ordered, columns, cursor.fetchall()))
                     self.assertEqual(len(results), len(expected), "SELECT result count")
-                    for task, ((ordered, actual), wanted) in enumerate(zip(results, expected), 1):
+                    for task, ((ordered, columns, actual), wanted) in enumerate(zip(results, expected), 1):
                         with self.subTest(result_set=task):
+                            assert_result_columns(self, number, task, columns)
                             assert_result_rows(self, number, task, ordered, actual, wanted)
                     if number == 15:
                         indexes = db.execute("PRAGMA index_list(customer)").fetchall()
