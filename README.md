@@ -8,6 +8,28 @@ Run each assignment separately in a fresh database/schema, because several assig
 SQL is written primarily for MySQL. Assignment 6 uses LIMIT; Assignment 13 INTERSECT requires PostgreSQL or MySQL 8.0.31+.
 The output files show expected results, not screenshots from a live SQL execution.
 
+## Assignment index
+
+| Lab | Topic | Existing reference files |
+| --- | --- | --- |
+| 01 | Creating a Table and Adding Rows | [SQL](Assignment_01/solution.sql) · [Expected output](Assignment_01/output.txt) · [Worksheet](Assignment_01/Assignment_01.pdf) |
+| 02 | Updating and Deleting Rows | [SQL](Assignment_02/solution.sql) · [Expected output](Assignment_02/output.txt) · [Worksheet](Assignment_02/Assignment_02.pdf) |
+| 03 | Selecting Columns and Rows with WHERE | [SQL](Assignment_03/solution.sql) · [Expected output](Assignment_03/output.txt) · [Worksheet](Assignment_03/Assignment_03.pdf) |
+| 04 | Combining Conditions | [SQL](Assignment_04/solution.sql) · [Expected output](Assignment_04/output.txt) · [Worksheet](Assignment_04/Assignment_04.pdf) |
+| 05 | Pattern Matching with LIKE | [SQL](Assignment_05/solution.sql) · [Expected output](Assignment_05/output.txt) · [Worksheet](Assignment_05/Assignment_05.pdf) |
+| 06 | Sorting Rows and Removing Repeats | [SQL](Assignment_06/solution.sql) · [Expected output](Assignment_06/output.txt) · [Worksheet](Assignment_06/Assignment_06.pdf) |
+| 07 | Using Aggregate Functions | [SQL](Assignment_07/solution.sql) · [Expected output](Assignment_07/output.txt) · [Worksheet](Assignment_07/Assignment_07.pdf) |
+| 08 | Grouping Rows and Using HAVING | [SQL](Assignment_08/solution.sql) · [Expected output](Assignment_08/output.txt) · [Worksheet](Assignment_08/Assignment_08.pdf) |
+| 09 | Aliases and CASE | [SQL](Assignment_09/solution.sql) · [Expected output](Assignment_09/output.txt) · [Worksheet](Assignment_09/Assignment_09.pdf) |
+| 10 | INNER JOIN | [SQL](Assignment_10/solution.sql) · [Expected output](Assignment_10/output.txt) · [Worksheet](Assignment_10/Assignment_10.pdf) |
+| 11 | Other Kinds of Joins | [SQL](Assignment_11/solution.sql) · [Expected output](Assignment_11/output.txt) · [Worksheet](Assignment_11/Assignment_11.pdf) |
+| 12 | Using a Subquery | [SQL](Assignment_12/solution.sql) · [Expected output](Assignment_12/output.txt) · [Worksheet](Assignment_12/Assignment_12.pdf) |
+| 13 | UNION and INTERSECT | [SQL](Assignment_13/solution.sql) · [Expected output](Assignment_13/output.txt) · [Worksheet](Assignment_13/Assignment_13.pdf) |
+| 14 | Creating and Using a View | [SQL](Assignment_14/solution.sql) · [Expected output](Assignment_14/output.txt) · [Worksheet](Assignment_14/Assignment_14.pdf) |
+| 15 | Indexes and Adding a Row | [SQL](Assignment_15/solution.sql) · [Expected output](Assignment_15/output.txt) · [Worksheet](Assignment_15/Assignment_15.pdf) |
+
+Use the worksheets and checked-in references to revise concepts and compare your own practice queries. The repository does not establish that an individual answer was assessed or graded.
+
 ## Verify the sample queries locally
 
 With Python 3 installed, run this command from the repository root:
