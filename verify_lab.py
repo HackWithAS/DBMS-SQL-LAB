@@ -2,7 +2,7 @@
 
 This is a portable sample-result smoke test, not a MySQL compatibility test.
 Each SELECT is compared to an independent expected result. Only queries with
-explicit ORDER BY must produce a particular row order.
+explicitly required ordering must produce a particular row order.
 """
 import re
 import sqlite3
@@ -72,6 +72,16 @@ EXPECTED = {
 }
 
 
+# Existing sample tasks that require ordered output. These are independent
+# of the statement being tested: removing ORDER BY must not silently switch
+# an exercise from an ordered result assertion to a multiset assertion.
+# Indices are 1-based SELECT result-set positions, not worksheet task numbers.
+ORDERED_RESULTS = {
+    6: {1, 2, 3}, 8: {1, 2, 3}, 10: {1, 2, 3}, 11: {1, 2, 3},
+    12: {3}, 13: {1, 2, 3}, 14: {2}, 15: {1, 2},
+}
+
+
 # This is a small scanner for SQLite smoke-test ordering, not a general SQL
 # parser. Quoted literals/identifiers remain single tokens; comments disappear.
 SQL_TOKEN = re.compile(
@@ -120,7 +130,36 @@ def statements(script):
         raise ValueError("Incomplete SQL statement at end of file")
 
 
+def assert_result_rows(test, number, task, ordered, actual, wanted):
+    """Compare rows under the independently recorded ordering contract."""
+    if task in ORDERED_RESULTS.get(number, ()):
+        test.assertTrue(ordered, "Required outer ORDER BY is missing")
+        test.assertEqual(actual, wanted)
+    else:
+        # Counter keeps duplicate rows, unlike a set.
+        test.assertEqual(Counter(actual), Counter(wanted))
+
+
 class HarnessCases(unittest.TestCase):
+    def test_ordering_contract_detects_removed_clause(self):
+        # Fictional rows happen to be returned in the desired order. The
+        # deleted clause itself is still a regression on an ordered task.
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE demo (n INT)")
+            db.executemany("INSERT INTO demo VALUES (?)", [(2,), (1,)])
+            ordered = "SELECT n FROM demo ORDER BY n DESC;"
+            unordered = "SELECT n FROM demo;"
+            expected = [(2,), (1,)]
+            self.assertEqual(db.execute(unordered).fetchall(), expected)
+            assert_result_rows(self, 6, 1, has_outer_order_by(ordered),
+                               db.execute(ordered).fetchall(), expected)
+            with self.assertRaisesRegex(AssertionError, "Required outer ORDER BY"):
+                assert_result_rows(self, 6, 1, has_outer_order_by(unordered),
+                                   db.execute(unordered).fetchall(), expected)
+            # An unordered sample can still compare the same rows as a multiset.
+            assert_result_rows(self, 1, 1, False, [(1,), (2,)], expected)
+
+
     def test_sqlite_outer_ordering(self):
         queries = (
             ("SELECT '--' AS value ORDER BY value;", True),
@@ -179,11 +218,7 @@ class LabResults(unittest.TestCase):
                     self.assertEqual(len(results), len(expected), "SELECT result count")
                     for task, ((ordered, actual), wanted) in enumerate(zip(results, expected), 1):
                         with self.subTest(result_set=task):
-                            if ordered:
-                                self.assertEqual(actual, wanted)
-                            else:
-                                # Counter keeps duplicate rows, unlike a set.
-                                self.assertEqual(Counter(actual), Counter(wanted))
+                            assert_result_rows(self, number, task, ordered, actual, wanted)
                     if number == 15:
                         indexes = db.execute("PRAGMA index_list(customer)").fetchall()
                         self.assertIn("idx_city", [row[1] for row in indexes])

@@ -44,8 +44,10 @@ databases and compares all 41 SELECT result sets with independent expected rows.
 The test handles duplicate rows (UNION ALL), NULLs from LEFT JOIN, explicit
 outer result ordering, and verifies that Assignment 15 actually creates its city index.
 The verifier also self-checks SQLite statement boundaries and ignores ORDER BY
-inside quotes, comments, subqueries or window expressions when deciding whether
-the outer result must match row order.
+inside quotes, comments, subqueries or window expressions. The 19 ordered
+result sets are specified separately from the running SQL: accidentally
+removing an outer ORDER BY now fails even if SQLite happens to return the
+same rows.
 
 This is a portable sample-data smoke test, not a certification of MySQL or
 PostgreSQL syntax or performance. Use the intended database engine for those
