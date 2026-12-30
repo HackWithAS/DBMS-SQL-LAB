@@ -6,6 +6,7 @@ explicitly required ordering must produce a particular row order.
 """
 import re
 import sqlite3
+import tempfile
 import unittest
 from collections import Counter
 from contextlib import closing
@@ -160,7 +161,58 @@ def assert_result_rows(test, number, task, ordered, actual, wanted):
         test.assertEqual(Counter(actual), Counter(wanted))
 
 
+def sample_database():
+    """Open a sample-only connection; reject file-backed database attachment.
+
+    This protects the local fixtures from common disk side effects, but is
+    not a sandbox for arbitrary untrusted SQL.
+    """
+    db = sqlite3.connect(":memory:")
+    db.execute("PRAGMA temp_store = MEMORY")
+
+    def authorize(action, arg1, arg2, _database, _source):
+        if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
+            return sqlite3.SQLITE_DENY
+        if action == sqlite3.SQLITE_PRAGMA:
+            # The existing verifier reads index metadata and needs no other
+            # PRAGMA commands. Avoid changing connection/process settings.
+            if (arg1 or "").casefold() not in ("index_list", "index_info"):
+                return sqlite3.SQLITE_DENY
+        # SQLite normally disables dynamic extension loading here anyway.
+        # Explicitly deny the SQL function as well as new virtual tables.
+        if action == sqlite3.SQLITE_FUNCTION and (arg2 or "").casefold() == "load_extension":
+            return sqlite3.SQLITE_DENY
+        if action in (sqlite3.SQLITE_CREATE_VTABLE, sqlite3.SQLITE_DROP_VTABLE):
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+
+    db.set_authorizer(authorize)
+    return db
+
+
 class HarnessCases(unittest.TestCase):
+    def test_sample_database_rejects_disk_backed_operations(self):
+        with tempfile.TemporaryDirectory() as directory, closing(sample_database()) as db:
+            destination = Path(directory) / "unexpected.sqlite"
+            db.execute("CREATE TABLE demo (n INT)")
+            db.execute("CREATE INDEX idx_demo ON demo(n)")
+            db.execute("INSERT INTO demo VALUES (1)")
+            db.commit()
+            for statement, parameters in (
+                ("ATTACH DATABASE ? AS unintended", (str(destination),)),
+                ("VACUUM INTO ?", (str(destination),)),
+                ("PRAGMA temp_store = FILE", ()),
+                ("SELECT load_extension(?)", (str(destination),)),
+            ):
+                with self.subTest(statement=statement):
+                    with self.assertRaises(sqlite3.DatabaseError):
+                        db.execute(statement, parameters)
+                    self.assertFalse(destination.exists())
+            # Normal sample operations and read-only index inspection still work.
+            self.assertEqual(db.execute("SELECT n FROM demo").fetchall(), [(1,)])
+            self.assertIn("idx_demo", [row[1] for row in db.execute("PRAGMA index_list(demo)")])
+            self.assertEqual(db.execute("PRAGMA index_info(idx_demo)").fetchall(), [(0, 0, "n")])
+
     def test_alias_contract_detects_renamed_column(self):
         # A row comparison alone cannot distinguish a changed column label.
         with closing(sqlite3.connect(":memory:")) as db:
@@ -245,7 +297,7 @@ class LabResults(unittest.TestCase):
         for number, expected in EXPECTED.items():
             path = ROOT / f"Assignment_{number:02}" / "solution.sql"
             with self.subTest(assignment=number):
-                db = sqlite3.connect(":memory:")
+                db = sample_database()
                 try:
                     results = []
                     for statement in statements(path.read_text(encoding="utf-8-sig")):

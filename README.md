@@ -57,6 +57,9 @@ checks. In particular, SQLite supports INTERSECT; MySQL versions before 8.0.31
 need a different query. Results without ORDER BY are compared without assuming
 row order. Results in the handwritten output.txt files remain examples; the
 test uses its own expected values.
+The sample connections also reject database attachment, file-export operations
+that require attachment, connection-setting PRAGMAs and extension loading.
+This is a local fixture safeguard, not a sandbox for untrusted SQL.
 
 
 Made By Ayush Sharma
