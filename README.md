@@ -63,3 +63,5 @@ This is a local fixture safeguard, not a sandbox for untrusted SQL.
 
 
 Made By Ayush Sharma
+
+The SQLite sample verifier also applies a generous approximate instruction budget (2 million VM instructions per exercise connection). An accidentally runaway recursive query is interrupted; this is not a wall-clock deadline or a sandbox for arbitrary SQL. Use a fresh connection for each isolated exercise. Existing sample SQL and expected outputs are unchanged.

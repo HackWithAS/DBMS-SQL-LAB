@@ -161,14 +161,26 @@ def assert_result_rows(test, number, task, ordered, actual, wanted):
         test.assertEqual(Counter(actual), Counter(wanted))
 
 
-def sample_database():
+def sample_database(*, instruction_budget=2_000_000):
     """Open a sample-only connection; reject file-backed database attachment.
 
     This protects the local fixtures from common disk side effects, but is
     not a sandbox for arbitrary untrusted SQL.
     """
+    if type(instruction_budget) is not int or instruction_budget < 1_000:
+        raise ValueError("Provide an integer instruction budget of at least 1000")
     db = sqlite3.connect(":memory:")
     db.execute("PRAGMA temp_store = MEMORY")
+
+    # A deliberately generous cumulative verifier budget helps prevent a
+    # mistaken recursive CTE from running indefinitely. It is approximate
+    # SQLite VM work, not a wall-clock or security sandbox guarantee.
+    remaining = instruction_budget
+    def progress():
+        nonlocal remaining
+        remaining -= 1_000
+        return int(remaining <= 0)
+    db.set_progress_handler(progress, 1_000)
 
     def authorize(action, arg1, arg2, _database, _source):
         if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
@@ -212,6 +224,23 @@ class HarnessCases(unittest.TestCase):
             self.assertEqual(db.execute("SELECT n FROM demo").fetchall(), [(1,)])
             self.assertIn("idx_demo", [row[1] for row in db.execute("PRAGMA index_list(demo)")])
             self.assertEqual(db.execute("PRAGMA index_info(idx_demo)").fetchall(), [(0, 0, "n")])
+
+    def test_sample_database_interrupts_excessive_recursive_work(self):
+        # A finite but deliberately expensive fictional query reproduces an
+        # accidental runaway lab statement without hanging the test runner.
+        with closing(sample_database(instruction_budget=10_000)) as db:
+            db.execute("CREATE TABLE demo (n INT)")
+            db.execute("INSERT INTO demo VALUES (4)")
+            self.assertEqual(db.execute("SELECT n FROM demo").fetchone(), (4,))
+            with self.assertRaisesRegex(sqlite3.OperationalError, "interrupted"):
+                db.execute(
+                    "WITH RECURSIVE count(n) AS (SELECT 1 UNION ALL "
+                    "SELECT n + 1 FROM count WHERE n < 100000) "
+                    "SELECT sum(n) FROM count"
+                ).fetchone()
+        # The exhausted verification connection does not poison a new exercise.
+        with closing(sample_database()) as fresh:
+            self.assertEqual(fresh.execute("SELECT 3 + 4").fetchone(), (7,))
 
     def test_alias_contract_detects_renamed_column(self):
         # A row comparison alone cannot distinguish a changed column label.
