@@ -171,6 +171,11 @@ def sample_database(*, instruction_budget=2_000_000):
         raise ValueError("Provide an integer instruction budget of at least 1000")
     db = sqlite3.connect(":memory:")
     db.execute("PRAGMA temp_store = MEMORY")
+    # VM instructions alone do not cap one cell or the amount of SQL text:
+    # a single zeroblob() could allocate a huge value in very few steps.
+    # Python 3.11+ exposes SQLite's per-connection runtime length limits.
+    db.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 1024 * 1024)
+    db.setlimit(sqlite3.SQLITE_LIMIT_SQL_LENGTH, 128 * 1024)
 
     # A deliberately generous cumulative verifier budget helps prevent a
     # mistaken recursive CTE from running indefinitely. It is approximate
@@ -241,6 +246,17 @@ class HarnessCases(unittest.TestCase):
         # The exhausted verification connection does not poison a new exercise.
         with closing(sample_database()) as fresh:
             self.assertEqual(fresh.execute("SELECT 3 + 4").fetchone(), (7,))
+
+    def test_sample_database_bounds_single_values_and_statement_size(self):
+        with closing(sample_database()) as db:
+            # These finite synthetic queries cost very few VM instructions
+            # but would otherwise allocate oversized inputs or output cells.
+            with self.assertRaises(sqlite3.DatabaseError):
+                db.execute("SELECT zeroblob(2 * 1024 * 1024)").fetchone()
+            with self.assertRaises(sqlite3.DatabaseError):
+                db.execute("SELECT 1 /*" + "x" * (129 * 1024) + "*/").fetchone()
+            self.assertEqual(db.execute("SELECT length(zeroblob(4096))").fetchone(), (4096,))
+            self.assertEqual(db.execute("SELECT 1").fetchone(), (1,))
 
     def test_alias_contract_detects_renamed_column(self):
         # A row comparison alone cannot distinguish a changed column label.

@@ -32,7 +32,7 @@ Use the worksheets and checked-in references to revise concepts and compare your
 
 ## Verify the sample queries locally
 
-With Python 3 installed, run this command from the repository root:
+With Python 3.11 or newer installed, run this command from the repository root:
 
 ```sh
 python verify_lab.py
@@ -65,3 +65,5 @@ This is a local fixture safeguard, not a sandbox for untrusted SQL.
 Made By Ayush Sharma
 
 The SQLite sample verifier also applies a generous approximate instruction budget (2 million VM instructions per exercise connection). An accidentally runaway recursive query is interrupted; this is not a wall-clock deadline or a sandbox for arbitrary SQL. Use a fresh connection for each isolated exercise. Existing sample SQL and expected outputs are unchanged.
+
+The verifier also caps a single SQLite value/row at 1 MiB and SQL statement text at 128 KiB, using Python 3.11+ per-connection limits. This prevents some low-instruction but memory-heavy sample expressions; it is not a process memory limit or security sandbox.
