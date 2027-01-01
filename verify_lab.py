@@ -161,6 +161,20 @@ def assert_result_rows(test, number, task, ordered, actual, wanted):
         test.assertEqual(Counter(actual), Counter(wanted))
 
 
+def check_result(test, number, task, statement, cursor, wanted):
+    """Read at most one row beyond the independent sample expectation.
+
+    A mistaken SELECT can return many large rows within the SQL VM budget.
+    Do not accumulate them all before comparing the tiny sample result.
+    """
+    columns = tuple(column[0] for column in cursor.description)
+    assert_result_columns(test, number, task, columns)
+    actual = cursor.fetchmany(len(wanted) + 1)
+    test.assertLessEqual(len(actual), len(wanted), "Unexpected extra result rows")
+    assert_result_rows(test, number, task, has_outer_order_by(statement),
+                       actual, wanted)
+
+
 def sample_database(*, instruction_budget=2_000_000):
     """Open a sample-only connection; reject file-backed database attachment.
 
@@ -258,6 +272,29 @@ class HarnessCases(unittest.TestCase):
             self.assertEqual(db.execute("SELECT length(zeroblob(4096))").fetchone(), (4096,))
             self.assertEqual(db.execute("SELECT 1").fetchone(), (1,))
 
+    def test_result_reader_stops_after_first_unexpected_row(self):
+        with closing(sample_database()) as db:
+            query = ("WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL "
+                     "SELECT n + 1 FROM seq WHERE n < 1000) SELECT n FROM seq")
+            with closing(db.execute(query)) as cursor:
+                with self.assertRaisesRegex(AssertionError, "Unexpected extra result rows"):
+                    check_result(self, 1, 1, query, cursor, [(1,), (2,)])
+                # The remainder was not fetched into Python.
+                self.assertEqual(cursor.fetchone(), (4,))
+            for query, wanted in (
+                ("SELECT 1 UNION ALL SELECT 1", [(1,), (1,)]),
+                ("SELECT 1 WHERE 0", []),
+            ):
+                with self.subTest(query=query), closing(db.execute(query)) as cursor:
+                    check_result(self, 1, 1, query, cursor, wanted)
+                    self.assertIsNone(cursor.fetchone())
+            with closing(db.execute("SELECT 1")) as cursor:
+                with self.assertRaises(AssertionError):
+                    check_result(self, 1, 1, "SELECT 1", cursor, [(1,), (2,)])
+            with closing(db.execute("SELECT 1")) as cursor:
+                with self.assertRaisesRegex(AssertionError, "Unexpected extra result rows"):
+                    check_result(self, 1, 1, "SELECT 1", cursor, [])
+
     def test_alias_contract_detects_renamed_column(self):
         # A row comparison alone cannot distinguish a changed column label.
         with closing(sqlite3.connect(":memory:")) as db:
@@ -344,18 +381,15 @@ class LabResults(unittest.TestCase):
             with self.subTest(assignment=number):
                 db = sample_database()
                 try:
-                    results = []
+                    task = 0
                     for statement in statements(path.read_text(encoding="utf-8-sig")):
-                        cursor = db.execute(statement)
-                        if cursor.description:
-                            ordered = has_outer_order_by(statement)
-                            columns = tuple(column[0] for column in cursor.description)
-                            results.append((ordered, columns, cursor.fetchall()))
-                    self.assertEqual(len(results), len(expected), "SELECT result count")
-                    for task, ((ordered, columns, actual), wanted) in enumerate(zip(results, expected), 1):
-                        with self.subTest(result_set=task):
-                            assert_result_columns(self, number, task, columns)
-                            assert_result_rows(self, number, task, ordered, actual, wanted)
+                        with closing(db.execute(statement)) as cursor:
+                            if cursor.description:
+                                task += 1
+                                self.assertLessEqual(task, len(expected), "Unexpected extra SELECT result")
+                                with self.subTest(result_set=task):
+                                    check_result(self, number, task, statement, cursor, expected[task - 1])
+                    self.assertEqual(task, len(expected), "SELECT result count")
                     if number == 15:
                         indexes = db.execute("PRAGMA index_list(customer)").fetchall()
                         self.assertIn("idx_city", [row[1] for row in indexes])

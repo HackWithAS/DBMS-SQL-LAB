@@ -66,4 +66,4 @@ Made By Ayush Sharma
 
 The SQLite sample verifier also applies a generous approximate instruction budget (2 million VM instructions per exercise connection). An accidentally runaway recursive query is interrupted; this is not a wall-clock deadline or a sandbox for arbitrary SQL. Use a fresh connection for each isolated exercise. Existing sample SQL and expected outputs are unchanged.
 
-The verifier also caps a single SQLite value/row at 1 MiB and SQL statement text at 128 KiB, using Python 3.11+ per-connection limits. This prevents some low-instruction but memory-heavy sample expressions; it is not a process memory limit or security sandbox.
+The verifier also caps a single SQLite value/row at 1 MiB and SQL statement text at 128 KiB, using Python 3.11+ per-connection limits. This prevents some low-instruction but memory-heavy sample expressions; it is not a process memory limit or security sandbox. For each known sample result the verifier reads at most the expected row count plus one, rejects extra result sets, and closes the cursor promptly instead of storing every returned row. This does not bound SQLite internal query memory.
